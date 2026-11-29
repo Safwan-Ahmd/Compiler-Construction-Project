@@ -1,0 +1,7 @@
+(=, 5, _, a)
+(=, 3, _, b)
+(*, 5, b, t1)
+(+, a, t1, t2)
+(=, t2, _, result)
+(param, result, _, _)
+(call, likho, 1, _)

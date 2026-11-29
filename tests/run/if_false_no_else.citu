@@ -1,0 +1,4 @@
+int32 x ;
+x medalo 0 ;
+agar (x > 0) shuro likho(1) khatam
+likho(2)

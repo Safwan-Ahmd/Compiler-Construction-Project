@@ -11,7 +11,7 @@ for f in tests/valid/*.citu; do
     n=$(basename "$f" .citu)
     if ! $BIN "$f" -o "out/$n" >/dev/null 2>out/$n.err; then bad "valid/$n" "should be accepted"; continue; fi
     msg=""
-    for ext in ast sym; do
+    for ext in ast sym ir quad; do
         if [ -f "tests/expected/$n.$ext" ] && ! diff -q "tests/expected/$n.$ext" "out/$n.$ext" >/dev/null; then
             msg="$ext differs from tests/expected/$n.$ext"
         fi
@@ -39,6 +39,20 @@ for f in tests/semantic_warn/*.citu; do
     n=$(basename "$f" .citu)
     if ! $BIN "$f" >/dev/null 2>out/$n.err; then bad "semantic_warn/$n" "warnings must not fail the build"; continue; fi
     if grep -qF "$(cat tests/semantic_warn/$n.expect)" out/$n.err; then ok "semantic_warn/$n"; else bad "semantic_warn/$n" "expected warning not found"; fi
+done
+
+# 5. code generation: running the generated IR must print exactly the expected values
+for f in tests/run/*.citu; do
+    n=$(basename "$f" .citu)
+    if ! $BIN "$f" --run >out/$n.run 2>out/$n.runerr; then bad "run/$n" "compile or runtime error"; continue; fi
+    if diff -q "tests/run/$n.out" "out/$n.run" >/dev/null; then ok "run/$n"; else bad "run/$n" "output differs from tests/run/$n.out"; fi
+done
+
+# 6. runtime error handling: an endless loop must be stopped, not hang
+for f in tests/run_error/*.citu; do
+    n=$(basename "$f" .citu)
+    if $BIN "$f" --run >/dev/null 2>out/$n.runerr; then bad "run_error/$n" "should fail"; \
+    elif grep -q "step limit" out/$n.runerr; then ok "run_error/$n"; else bad "run_error/$n" "expected step-limit message"; fi
 done
 
 echo "-----"; echo "passed: $pass   failed: $fail"

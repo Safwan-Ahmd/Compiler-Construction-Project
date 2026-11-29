@@ -1,0 +1,7 @@
+a = 5
+b = 3
+t1 = 5 * b
+t2 = a + t1
+result = t2
+param result
+call likho, 1

@@ -1,0 +1,9 @@
+int32 i ;
+i medalo 4 ;
+jabtak (i > 0) shuro
+  shuro
+    agar (i > 2) shuro likho(i) khatam
+    magar likho(0)
+  khatam
+  i medalo i + -1 ;
+khatam

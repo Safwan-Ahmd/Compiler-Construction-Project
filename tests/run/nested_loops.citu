@@ -1,0 +1,11 @@
+int32 i ;
+int32 j ;
+i medalo 3 ;
+jabtak (i > 0) shuro
+  j medalo 2 ;
+  jabtak (j > 0) shuro
+    likho(i * 10 + j) ;
+    j medalo j + -1 ;
+  khatam
+  i medalo i + -1 ;
+khatam

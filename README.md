@@ -1,16 +1,16 @@
-# Citu Compiler – Phase 3 (Lexer + Parser + Semantic Analyzer)
+# Citu Compiler – Phase 4 Part 1 (Lexer + Parser + Semantic Analyzer + Code Generation)
 
-**lexer**, **recursive-descent parser** and **semantic analyzer** (C++17)
+Hand-written **lexer**, **recursive-descent parser**, **semantic analyzer** and **code generator** (three-address code / quadruples, C++17)
 for the Citu educational language. It follows the grammar and the intermediate file formats
 from the Phase-1 report (`doc/Citu_Phase1_Report.pdf`).
 
 ## Project structure
 
 ```
-include/  Token.h  Lexer.h  AST.h  Parser.h  Semantic.h
-src/      Token.cpp  Lexer.cpp  AST.cpp  Parser.cpp  Semantic.cpp  main.cpp
+include/  Token.h  Lexer.h  AST.h  Parser.h  Semantic.h  CodeGen.h  IRInterpreter.h
+src/      Token.cpp  Lexer.cpp  AST.cpp  Parser.cpp  Semantic.cpp  CodeGen.cpp  IRInterpreter.cpp  main.cpp
 examples/ prog1.citu  prog2.citu  prog3.citu      (the 3 Phase-1 programs)
-tests/    valid/  invalid/  semantic_invalid/  semantic_warn/  expected/  run_tests.sh
+tests/    valid/  invalid/  semantic_invalid/  semantic_warn/  run/  run_error/  expected/  run_tests.sh
 doc/      Citu_Phase1_Report.pdf / .tex            (Phase-1 report)
 Makefile  README.md
 ```
@@ -23,9 +23,12 @@ make                                   # builds ./citu   (needs g++ with C++17)
 ./citu examples/prog2.citu --tokens    # only tokens
 ./citu examples/prog2.citu --ast       # only AST
 ./citu examples/prog2.citu --sym       # only symbol table
-./citu examples/prog2.citu -o out/p2   # also writes out/p2.tokens, out/p2.ast, out/p2.sym
+./citu examples/prog2.citu --ir        # only three-address code
+./citu examples/prog2.citu --quad      # only quadruples
+./citu examples/prog2.citu --run       # execute the generated code, print program output
+./citu examples/prog2.citu -o out/p2   # also writes out/p2.tokens .ast .sym .ir .quad
 make demo                              # runs the 3 examples, writes out/*.tokens, .ast, .sym
-make test                              # 34 automated tests
+make test                              # 50 automated tests
 ```
 
 Exit code: `0` = program accepted (warnings allowed), `1` = lexical / syntax / semantic
@@ -106,4 +109,48 @@ Name          Type     Scope   Line
 a             int32    0       1
 b             int32    0       2
 result        int32    0       3
+```
+
+## Code generation (Phase 4, part 1)
+
+`include/CodeGen.h`, `src/CodeGen.cpp`. The AST of a semantically valid program is
+translated into a list of quadruples `(op, arg1, arg2, result)`, which print either as
+**three-address code** (`.ir`) or as **quadruples** (`.quad`) - both formats are exactly
+those of Phase-1 Section 4.4. Declarations generate no code.
+
+| Citu | Three-address code |
+|------|--------------------|
+| `x medalo a + 5 * b` | `t1 = 5 * b` / `t2 = a + t1` / `x = t2` |
+| `likho(e)` | `param e` / `call likho, 1` |
+| `agar (c) shuro A khatam` | `ifFalse c goto L1` / A / `L1:` |
+| `agar (c) shuro A khatam magar B` | `ifFalse c goto L1` / A / `goto L2` / `L1:` / B / `L2:` |
+| `jabtak (c) shuro B khatam` | `L1:` / cond / `ifFalse c goto L2` / B / `goto L1` / `L2:` |
+
+Temporaries are `t1, t2, ...`, labels `L1, L2, ...`. `>` produces `0` or `1`.
+
+Example (`examples/prog2.citu`):
+
+```
+t1 = 5 * b          (*, 5, b, t1)
+t2 = a + t1         (+, a, t1, t2)
+result = t2         (=, t2, _, result)
+param result        (param, result, _, _)
+call likho, 1       (call, likho, 1, _)
+```
+
+**Verification.** `./citu prog.citu --run` executes the quadruples (32-bit wrap-around
+arithmetic, unassigned variables read as 0, loops stopped after 5 million steps) and
+prints the values passed to `likho`. `make test` compares these outputs with expected
+results written by hand (`tests/run/*.out`).
+
+## Submission
+
+1. Push the whole project (including `doc/`) to your GitHub repository.
+2. Make sure `umarsuleman@gmail.com` and `mscs24052@itu.edu.pk` have access.
+3. On Google Classroom submit only:
+
+```
+Student ID: <your-id>
+Repository URL: https://github.com/<user>/<repo>
+Commit Hash: <hash from `git rev-parse HEAD`>
 ```
