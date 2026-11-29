@@ -2,7 +2,7 @@
 
 Hand-written **lexer**, **recursive-descent parser**, **semantic analyzer** and **code generator** (three-address code / quadruples, C++17)
 for the Citu educational language. It follows the grammar and the intermediate file formats
-from the Phase-1 report (`doc/Citu_Phase1_Report.pdf`).
+from the Phase-1 report (`BSCS23083_CC_Project_Phase_1.pdf`).
 
 ## Project structure
 
@@ -142,15 +142,3 @@ call likho, 1       (call, likho, 1, _)
 arithmetic, unassigned variables read as 0, loops stopped after 5 million steps) and
 prints the values passed to `likho`. `make test` compares these outputs with expected
 results written by hand (`tests/run/*.out`).
-
-## Submission
-
-1. Push the whole project (including `doc/`) to your GitHub repository.
-2. Make sure `umarsuleman@gmail.com` and `mscs24052@itu.edu.pk` have access.
-3. On Google Classroom submit only:
-
-```
-Student ID: <your-id>
-Repository URL: https://github.com/<user>/<repo>
-Commit Hash: <hash from `git rev-parse HEAD`>
-```
