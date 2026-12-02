@@ -1,11 +1,13 @@
 CXX      = g++
-CXXFLAGS = -std=c++17 -Wall -Wextra -Iinclude -g
+CXXFLAGS = -std=c++17 -Wall -Wextra -Iinclude -g -MMD -MP
 SRC      = src/Token.cpp src/Lexer.cpp src/AST.cpp src/Parser.cpp \
            src/Semantic.cpp src/CodeGen.cpp src/IRInterpreter.cpp src/main.cpp
 OBJ      = $(SRC:.cpp=.o)
 TARGET   = citu
 
 .PHONY: all clean test demo
+
+-include $(OBJ:.o=.d)
 
 all: $(TARGET)
 
@@ -26,5 +28,5 @@ demo: $(TARGET)
 	done
 
 clean:
-	rm -f $(OBJ) $(TARGET)
+	rm -f $(OBJ) $(OBJ:.o=.d) $(TARGET)
 	rm -rf out

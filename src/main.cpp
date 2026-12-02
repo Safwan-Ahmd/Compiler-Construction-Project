@@ -37,6 +37,7 @@ static void printUsage(const char* prog) {
               << "  --ir         Print only the three-address code (IR)\n"
               << "  --quad       Print only the quadruple form of the IR\n"
               << "  --run        Execute the IR and print the program's output (verification)\n"
+              << "  --opt        Generate slightly optimized IR (Phase 4 Part 2)\n"
               << "  (default)    Print everything + success / error summary\n"
               << "  -o <prefix>  Also write <prefix>.tokens .ast .sym .ir .quad\n"
               << "Exit code: 0 = accepted (warnings allowed), 1 = error.\n";
@@ -46,7 +47,7 @@ int main(int argc, char* argv[]) {
     if (argc < 2) { printUsage(argv[0]); return 1; }
 
     std::string filename = argv[1];
-    bool showTokens = false, showAST = false, showSym = false, showIR = false, showQuad = false, showRun = false;
+    bool showTokens = false, showAST = false, showSym = false, showIR = false, showQuad = false, showRun = false, doOpt = false;
     std::string outPrefix;
 
     for (int i = 2; i < argc; ++i) {
@@ -57,6 +58,7 @@ int main(int argc, char* argv[]) {
         else if (arg == "--ir")  showIR  = true;
         else if (arg == "--quad") showQuad = true;
         else if (arg == "--run") showRun = true;
+        else if (arg == "--opt") doOpt = true;
         else if (arg == "-o" && i + 1 < argc) outPrefix = argv[++i];
         else {
             std::cerr << "Unknown or incomplete option: " << arg << "\n";
@@ -134,7 +136,10 @@ int main(int argc, char* argv[]) {
 
     // ---------- 4. Code Generation (Three-Address Code) ----------
     CodeGenerator gen;
-    gen.generate(*ast);
+    if (doOpt)
+        gen.generateOptimized(*ast);
+    else
+        gen.generate(*ast);
     std::string irText = gen.dump();
 
     std::string quadText = gen.dumpQuads();
@@ -162,7 +167,9 @@ int main(int argc, char* argv[]) {
                   << "Lexing     : OK\n"
                   << "Parsing    : OK\n"
                   << "Semantics  : OK (" << sema.warningCount() << " warning(s))\n"
-                  << "Code Gen   : OK (" << gen.instructions().size() << " instructions)\n"
+                  << "Code Gen   : OK (" << gen.instructions().size() << " instructions"
+                  << (doOpt ? (", " + std::to_string(gen.optimizationsApplied()) + " opts") : "")
+                  << ")\n"
                   << "Program accepted by the Citu compiler front end.\n";
     }
     return 0;

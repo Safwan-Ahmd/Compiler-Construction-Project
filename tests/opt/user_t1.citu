@@ -1,0 +1,5 @@
+int32 t1;
+int32 y;
+t1 medalo 3;
+y medalo t1 + 4;
+likho(y + t1);

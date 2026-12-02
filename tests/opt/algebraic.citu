@@ -1,0 +1,6 @@
+int32 a;
+int32 b;
+a medalo 7;
+b medalo a * 1 + 0;
+likho(b * 0);
+likho(0 + a);

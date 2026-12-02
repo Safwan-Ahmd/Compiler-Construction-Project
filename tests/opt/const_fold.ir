@@ -1,0 +1,5 @@
+x = 14
+param 14
+call likho, 1
+param -2147483648
+call likho, 1

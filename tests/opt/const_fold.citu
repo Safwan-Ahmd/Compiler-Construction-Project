@@ -1,0 +1,4 @@
+int32 x;
+x medalo 2 + 3 * 4;
+likho(x);
+likho(2147483647 + 1);

@@ -1,0 +1,3 @@
+int32 x ;
+x medalo 1 ;
+jabtak (x > 0) shuro x medalo x + 1 khatam

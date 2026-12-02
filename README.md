@@ -1,8 +1,7 @@
-# Citu Compiler – Phase 4 Part 1 (Lexer + Parser + Semantic Analyzer + Code Generation)
+# Citu Compiler – Phase 4 Part 2 (Lexer + Parser + Semantic Analyzer + Code Generation + Slight Optimization)
 
 Hand-written **lexer**, **recursive-descent parser**, **semantic analyzer** and **code generator** (three-address code / quadruples, C++17)
-for the Citu educational language. It follows the grammar and the intermediate file formats
-from the Phase-1 report (`BSCS23083_CC_Project_Phase_1.pdf`).
+for the Citu educational language. It follows the grammar and the intermediate file formats from the Phase-1 report (`doc/BSCS23083_CC_Project_Phase_1.pdf`).
 
 ## Project structure
 
@@ -26,9 +25,10 @@ make                                   # builds ./citu   (needs g++ with C++17)
 ./citu examples/prog2.citu --ir        # only three-address code
 ./citu examples/prog2.citu --quad      # only quadruples
 ./citu examples/prog2.citu --run       # execute the generated code, print program output
+./citu examples/prog2.citu --ir --opt  # slightly optimized IR (Phase 4 Part 2)
 ./citu examples/prog2.citu -o out/p2   # also writes out/p2.tokens .ast .sym .ir .quad
 make demo                              # runs the 3 examples, writes out/*.tokens, .ast, .sym
-make test                              # 50 automated tests
+make test                              # 80 automated tests
 ```
 
 Exit code: `0` = program accepted (warnings allowed), `1` = lexical / syntax / semantic
@@ -142,3 +142,39 @@ call likho, 1       (call, likho, 1, _)
 arithmetic, unassigned variables read as 0, loops stopped after 5 million steps) and
 prints the values passed to `likho`. `make test` compares these outputs with expected
 results written by hand (`tests/run/*.out`).
+
+## Code generation 2 - slightly optimized (Phase 4, part 2)
+
+`./citu prog.citu --ir --opt` (or `--quad --opt`, `--run --opt`). Part 1 output (no `--opt`) is plain,
+unoptimized three-address code; Part 2 runs these passes on it, repeating until nothing changes:
+
+| Pass | Example |
+|------|---------|
+| Constant folding (32-bit wrap-around) | `t1 = 2 + 3` -> `t1 = 5` |
+| Algebraic simplification | `x + 0`, `0 + x`, `x * 1`, `1 * x` -> `x`; `x * 0` -> `0` |
+| Copy / constant propagation (per basic block) | `a = 4; b = a; t = b + a` -> `t = 4 + 4` -> `8` |
+| Merge temporary into assignment | `t2 = i + 1; i = t2` -> `i = i + 1` |
+| Constant conditions | `ifFalse 1 goto L` removed; `ifFalse 0 goto L` -> `goto L` |
+| Unreachable code | instructions between a `goto` and the next label |
+| Dead temporaries | `t = ...` whose value is never read |
+| Redundant `goto` / unused labels | `goto L; L:` and labels nobody jumps to |
+
+Safety rules: facts are forgotten at labels and gotos (jumps can arrive there) and when a
+variable is reassigned; user variables are never deleted (only compiler temporaries);
+temporaries never reuse the name of a declared variable (a Citu variable may be called `t1`).
+Optimization never changes what the program prints - `make test` checks that the optimized
+and unoptimized programs print identical output (also verified on 600 random programs).
+
+Example (`tests/opt/temp_merge_loop.citu`):
+
+```
+before                      after --opt
+i = 0                       i = 0
+L1:                         L1:
+t1 = 5 > i                  t1 = 5 > i
+ifFalse t1 goto L2          ifFalse t1 goto L2
+t2 = i + 1                  i = i + 1
+i = t2                      goto L1
+goto L1                     L2:
+L2:                         param i / call likho, 1
+```

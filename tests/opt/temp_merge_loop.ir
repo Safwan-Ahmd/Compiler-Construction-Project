@@ -1,0 +1,9 @@
+i = 0
+L1:
+t1 = 5 > i
+ifFalse t1 goto L2
+i = i + 1
+goto L1
+L2:
+param i
+call likho, 1

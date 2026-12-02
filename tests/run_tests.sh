@@ -55,5 +55,23 @@ for f in tests/run_error/*.citu; do
     elif grep -q "step limit" out/$n.runerr; then ok "run_error/$n"; else bad "run_error/$n" "expected step-limit message"; fi
 done
 
+# 7. Phase 4 Part 2 (--opt): (a) optimized IR equals the expected IR,
+#    (b) running the optimized IR prints the same as the unoptimized IR
+for f in tests/opt/*.citu; do
+    n=$(basename "$f" .citu)
+    $BIN "$f" --ir --opt 2>/dev/null | tail -n +2 >out/$n.optir
+    if diff -q "tests/opt/$n.ir" "out/$n.optir" >/dev/null; then ok "opt/$n (ir)"; else bad "opt/$n (ir)" "optimized IR differs from tests/opt/$n.ir"; fi
+    $BIN "$f" --run --opt >out/$n.optrun 2>/dev/null
+    if diff -q "tests/opt/$n.out" "out/$n.optrun" >/dev/null; then ok "opt/$n (output)"; else bad "opt/$n (output)" "optimized program prints something different"; fi
+done
+# every program in tests/run must print the same with and without --opt
+for f in tests/run/*.citu; do
+    n=$(basename "$f" .citu)
+    $BIN "$f" --run --opt >out/$n.optrun 2>/dev/null
+    if diff -q "tests/run/$n.out" "out/$n.optrun" >/dev/null; then ok "run+opt/$n"; else bad "run+opt/$n" "output changed by --opt"; fi
+done
+# plain mode (Part 1) must NOT optimize: constants stay as instructions
+$BIN tests/opt/const_fold.citu --ir | grep -q "t1 = 3 \* 4" && ok "part1 stays unoptimized" || bad "part1 stays unoptimized" "default mode must not fold"
+
 echo "-----"; echo "passed: $pass   failed: $fail"
 [ "$fail" -eq 0 ]
