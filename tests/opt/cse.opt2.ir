@@ -1,0 +1,19 @@
+L1:
+t1 = 3 > n
+ifFalse t1 goto L2
+t2 = a + 2
+a = t2
+t3 = b + 3
+b = t3
+t4 = t2 + t3
+c = t4
+d = t4
+t8 = t4 * t4
+e = t8
+t9 = t4 + t4
+t10 = t9 + t8
+param t10
+call likho, 1
+n = n + 1
+goto L1
+L2:

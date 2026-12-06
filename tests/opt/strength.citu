@@ -1,0 +1,6 @@
+int32 x; int32 y;
+x medalo 21;
+jabtak (y > 100) shuro y medalo y + 1 khatam
+y medalo x * 2 + 2 * x;
+likho(y);
+likho(y * 2);

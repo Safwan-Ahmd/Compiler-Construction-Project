@@ -1,15 +1,16 @@
-# Citu Compiler – Phase 4 Part 2 (Lexer + Parser + Semantic Analyzer + Code Generation + Slight Optimization)
+# Citu Compiler – Phase 5 (Lexer + Parser + Semantic Analyzer + Code Generation + Optimizer 1 & 2)
 
-Hand-written **lexer**, **recursive-descent parser**, **semantic analyzer** and **code generator** (three-address code / quadruples, C++17)
-for the Citu educational language. It follows the grammar and the intermediate file formats from the Phase-1 report (`doc/BSCS23083_CC_Project_Phase_1.pdf`).
+Hand-written **lexer**, **recursive-descent parser**, **semantic analyzer**, **code generator** (three-address code / quadruples) and **optimizer** (C++17)
+for the Citu educational language. It follows the grammar and the intermediate file formats
+from the Phase-1 report (`doc/BSCS23083_CC_Project_Phase_1.pdf`).
 
 ## Project structure
 
 ```
-include/  Token.h  Lexer.h  AST.h  Parser.h  Semantic.h  CodeGen.h  IRInterpreter.h
-src/      Token.cpp  Lexer.cpp  AST.cpp  Parser.cpp  Semantic.cpp  CodeGen.cpp  IRInterpreter.cpp  main.cpp
+include/  Token.h  Lexer.h  AST.h  Parser.h  Semantic.h  CodeGen.h  Optimizer.h  IRInterpreter.h
+src/      Token.cpp  Lexer.cpp  AST.cpp  Parser.cpp  Semantic.cpp  CodeGen.cpp  Optimizer.cpp  IRInterpreter.cpp  main.cpp
 examples/ prog1.citu  prog2.citu  prog3.citu      (the 3 Phase-1 programs)
-tests/    valid/  invalid/  semantic_invalid/  semantic_warn/  run/  run_error/  expected/  run_tests.sh
+tests/    valid/  invalid/  semantic_invalid/  semantic_warn/  run/  run_error/  opt/  expected/  run_tests.sh
 doc/      Citu_Phase1_Report.pdf / .tex            (Phase-1 report)
 Makefile  README.md
 ```
@@ -25,10 +26,12 @@ make                                   # builds ./citu   (needs g++ with C++17)
 ./citu examples/prog2.citu --ir        # only three-address code
 ./citu examples/prog2.citu --quad      # only quadruples
 ./citu examples/prog2.citu --run       # execute the generated code, print program output
-./citu examples/prog2.citu --ir --opt  # slightly optimized IR (Phase 4 Part 2)
+./citu examples/prog2.citu --ir --opt1 # Optimizer 1 (local / basic-block)
+./citu examples/prog2.citu --ir --opt2 # Optimizer 2 (CSE + strength reduction)
+./citu examples/prog2.citu --ir --opt  # same as --opt2
 ./citu examples/prog2.citu -o out/p2   # also writes out/p2.tokens .ast .sym .ir .quad
 make demo                              # runs the 3 examples, writes out/*.tokens, .ast, .sym
-make test                              # 80 automated tests
+make test                              # automated tests (incl. optimizer tests)
 ```
 
 Exit code: `0` = program accepted (warnings allowed), `1` = lexical / syntax / semantic
@@ -143,38 +146,67 @@ arithmetic, unassigned variables read as 0, loops stopped after 5 million steps)
 prints the values passed to `likho`. `make test` compares these outputs with expected
 results written by hand (`tests/run/*.out`).
 
-## Code generation 2 - slightly optimized (Phase 4, part 2)
+## Optimizer 1 & 2 (Phase 5)
 
-`./citu prog.citu --ir --opt` (or `--quad --opt`, `--run --opt`). Part 1 output (no `--opt`) is plain,
-unoptimized three-address code; Part 2 runs these passes on it, repeating until nothing changes:
+`include/Optimizer.h`, `src/Optimizer.cpp`. The optimizer works on the quadruple list produced by
+the code generator (plain code generation, with no flag, stays unoptimized). All passes are
+repeated until a full round changes nothing, because one optimization often exposes another.
+
+```
+./citu prog.citu --ir --opt1      # Optimizer 1
+./citu prog.citu --ir --opt2      # Optimizer 2  (= --opt)
+./citu prog.citu --run --opt2     # run the optimized code
+```
+
+### Optimizer 1 (`--opt1`) - local / basic-block
 
 | Pass | Example |
 |------|---------|
 | Constant folding (32-bit wrap-around) | `t1 = 2 + 3` -> `t1 = 5` |
-| Algebraic simplification | `x + 0`, `0 + x`, `x * 1`, `1 * x` -> `x`; `x * 0` -> `0` |
-| Copy / constant propagation (per basic block) | `a = 4; b = a; t = b + a` -> `t = 4 + 4` -> `8` |
-| Merge temporary into assignment | `t2 = i + 1; i = t2` -> `i = i + 1` |
-| Constant conditions | `ifFalse 1 goto L` removed; `ifFalse 0 goto L` -> `goto L` |
+| Algebraic simplification | `x+0`, `0+x`, `x*1`, `1*x` -> `x`; `x*0` -> `0`; `x > x` -> `0` |
+| Copy / constant propagation (per basic block, also into `ifFalse`) | `a = 4; b = a; t = b + a` -> `t = 8` |
+| Merge temporary copy | `t2 = i + 1; i = t2` -> `i = i + 1` |
+| Constant branch folding | `ifFalse 1 goto L` removed; `ifFalse 0 goto L` -> `goto L` |
 | Unreachable code | instructions between a `goto` and the next label |
-| Dead temporaries | `t = ...` whose value is never read |
-| Redundant `goto` / unused labels | `goto L; L:` and labels nobody jumps to |
+| Dead temporaries | `t = ...` that nobody reads |
+| Redundant jumps / unused labels | `goto L; L:`, `ifFalse c goto L; L:`, labels nobody jumps to |
 
-Safety rules: facts are forgotten at labels and gotos (jumps can arrive there) and when a
-variable is reassigned; user variables are never deleted (only compiler temporaries);
-temporaries never reuse the name of a declared variable (a Citu variable may be called `t1`).
-Optimization never changes what the program prints - `make test` checks that the optimized
-and unoptimized programs print identical output (also verified on 600 random programs).
+### Optimizer 2 (`--opt2`, `--opt`) - Optimizer 1 plus
 
-Example (`tests/opt/temp_merge_loop.citu`):
+| Pass | Example |
+|------|---------|
+| Common subexpression elimination (local to a basic block, `a+b` = `b+a`) | `c = a + b; d = b + a` -> `c = a + b; d = c` |
+| Strength reduction | `x * 2`, `2 * x` -> `x + x` |
+| Jump threading | `goto L1 ... L1: goto L2` -> `goto L2` |
+
+### Safety rules (why the optimized program prints the same numbers)
+
+* Known facts (copies, constants, available expressions) are forgotten at every label and `goto`
+  (control may arrive from elsewhere, e.g. a loop's back edge) and whenever a name is reassigned.
+* Only compiler temporaries are ever deleted or renamed. User variables are never removed, and
+  a user variable called `t1` is never confused with a temporary (generated temporaries skip
+  declared names and the optimizer receives the exact set of temporaries).
+* A temporary is merged into `x = t` only if nothing in between reads or writes `x` and no
+  jump / label lies in between.
+
+Example (`tests/opt/cse.citu`, loop body only):
 
 ```
-before                      after --opt
-i = 0                       i = 0
-L1:                         L1:
-t1 = 5 > i                  t1 = 5 > i
-ifFalse t1 goto L2          ifFalse t1 goto L2
-t2 = i + 1                  i = i + 1
-i = t2                      goto L1
-goto L1                     L2:
-L2:                         param i / call likho, 1
+plain                 --opt1                --opt2
+t4 = a + b            t4 = t2 + t3          t4 = t2 + t3
+c = t4                c = t4                c = t4
+t5 = b + a            t5 = t3 + t2          d = t4
+d = t5                d = t5                t8 = t4 * t4
+t6 = a + b            t6 = t2 + t3          e = t8
+t7 = a + b            t7 = t2 + t3          t9 = t4 + t4
+t8 = t6 * t7          t8 = t6 * t7          t10 = t9 + t8
+e = t8                e = t8
+...
 ```
+
+### Testing the optimizer
+
+`make test` (section 7) checks, for every program in `tests/opt/`: the exact `--opt1` and `--opt2`
+IR (`NAME.opt1.ir`, `NAME.opt2.ir`); and for every program in `tests/run/` and `tests/opt/` that the
+program prints **exactly the same** output plain, with `--opt1`, `--opt2` and `--opt`. It also checks
+that plain mode does not optimize and that Optimizer 2 really removes more than Optimizer 1.

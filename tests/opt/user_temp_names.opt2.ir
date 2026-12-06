@@ -1,0 +1,9 @@
+t1 = 3
+t2 = 3
+t1 = 10
+x = 13
+t3 = 26
+param 13
+call likho, 1
+param 29
+call likho, 1

@@ -2,6 +2,7 @@
 #include "Parser.h"
 #include "Semantic.h"
 #include "CodeGen.h"
+#include "Optimizer.h"
 #include "IRInterpreter.h"
 #include "AST.h"
 #include <cstdlib>
@@ -37,7 +38,9 @@ static void printUsage(const char* prog) {
               << "  --ir         Print only the three-address code (IR)\n"
               << "  --quad       Print only the quadruple form of the IR\n"
               << "  --run        Execute the IR and print the program's output (verification)\n"
-              << "  --opt        Generate slightly optimized IR (Phase 4 Part 2)\n"
+              << "  --opt        Same as --opt2 (Phase 5 full optimizer)\n"
+              << "  --opt1       Optimizer 1: local / basic-block opts (Phase 5)\n"
+              << "  --opt2       Optimizer 2: CSE, strength reduction, jump threading (Phase 5)\n"
               << "  (default)    Print everything + success / error summary\n"
               << "  -o <prefix>  Also write <prefix>.tokens .ast .sym .ir .quad\n"
               << "Exit code: 0 = accepted (warnings allowed), 1 = error.\n";
@@ -47,7 +50,8 @@ int main(int argc, char* argv[]) {
     if (argc < 2) { printUsage(argv[0]); return 1; }
 
     std::string filename = argv[1];
-    bool showTokens = false, showAST = false, showSym = false, showIR = false, showQuad = false, showRun = false, doOpt = false;
+    bool showTokens = false, showAST = false, showSym = false, showIR = false, showQuad = false, showRun = false;
+    OptLevel optLevel = OptLevel::None;
     std::string outPrefix;
 
     for (int i = 2; i < argc; ++i) {
@@ -58,7 +62,9 @@ int main(int argc, char* argv[]) {
         else if (arg == "--ir")  showIR  = true;
         else if (arg == "--quad") showQuad = true;
         else if (arg == "--run") showRun = true;
-        else if (arg == "--opt") doOpt = true;
+        else if (arg == "--opt")  optLevel = OptLevel::Opt2;
+        else if (arg == "--opt1") optLevel = OptLevel::Opt1;
+        else if (arg == "--opt2") optLevel = OptLevel::Opt2;
         else if (arg == "-o" && i + 1 < argc) outPrefix = argv[++i];
         else {
             std::cerr << "Unknown or incomplete option: " << arg << "\n";
@@ -136,13 +142,24 @@ int main(int argc, char* argv[]) {
 
     // ---------- 4. Code Generation (Three-Address Code) ----------
     CodeGenerator gen;
-    if (doOpt)
-        gen.generateOptimized(*ast);
-    else
-        gen.generate(*ast);
-    std::string irText = gen.dump();
+    gen.generate(*ast);
 
-    std::string quadText = gen.dumpQuads();
+    // ---------- 5. Optimizer (Phase 5: Opt1 / Opt2) ----------
+    // Work on a mutable copy of the instruction list.
+    std::vector<Quad> ir = gen.instructions();
+    Optimizer optimizer;
+    int nOpts = optimizer.run(ir, optLevel, gen.temporaries());
+
+    // Rebuild dump text from (possibly optimized) IR
+    std::string irText;
+    std::string quadText;
+    for (const auto& q : ir) {
+        irText   += q.toTAC() + "\n";
+        quadText += q.toQuad() + "\n";
+    }
+
+
+    // quadText already built above
     bool others = showTokens || showAST || showSym;
     if (showIR) {
         if (others) std::cout << "\n";
@@ -156,7 +173,7 @@ int main(int argc, char* argv[]) {
                                !writeFile(outPrefix + ".quad", quadText))) return 1;
 
     if (showRun) {
-        RunResult rr = runIR(gen.instructions());
+        RunResult rr = runIR(ir);
         if (others || showIR || showQuad) std::cout << "\n=== Program Output ===\n";
         for (int32_t v : rr.output) std::cout << v << "\n";
         if (!rr.ok) { std::cerr << "Runtime error: " << rr.error << "\n"; return 1; }
@@ -167,8 +184,11 @@ int main(int argc, char* argv[]) {
                   << "Lexing     : OK\n"
                   << "Parsing    : OK\n"
                   << "Semantics  : OK (" << sema.warningCount() << " warning(s))\n"
-                  << "Code Gen   : OK (" << gen.instructions().size() << " instructions"
-                  << (doOpt ? (", " + std::to_string(gen.optimizationsApplied()) + " opts") : "")
+                  << "Code Gen   : OK (" << ir.size() << " instructions"
+                  << (optLevel != OptLevel::None
+                        ? (", " + std::to_string(nOpts) + " opts @ level "
+                           + std::to_string(static_cast<int>(optLevel)))
+                        : "")
                   << ")\n"
                   << "Program accepted by the Citu compiler front end.\n";
     }

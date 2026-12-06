@@ -1,0 +1,6 @@
+a = 7
+b = 7
+param 0
+call likho, 1
+param 7
+call likho, 1

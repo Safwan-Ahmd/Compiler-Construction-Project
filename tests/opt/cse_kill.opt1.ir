@@ -1,0 +1,16 @@
+n = 3
+L1:
+t1 = n > 0
+ifFalse t1 goto L2
+t2 = a + b
+c = t2
+t3 = a + 1
+a = t3
+t4 = t3 + b
+d = t4
+t5 = t2 + t4
+param t5
+call likho, 1
+n = n + -1
+goto L1
+L2:

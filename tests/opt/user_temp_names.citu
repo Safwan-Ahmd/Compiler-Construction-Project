@@ -1,0 +1,8 @@
+int32 t1; int32 t2; int32 t3; int32 x;
+t1 medalo 3;
+t2 medalo t1;
+t1 medalo 10;
+x medalo t2 + t1;
+t3 medalo x * 2;
+likho(x);
+likho(t3 + t2);

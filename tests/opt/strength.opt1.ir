@@ -1,0 +1,16 @@
+x = 21
+L1:
+t1 = y > 100
+ifFalse t1 goto L2
+y = y + 1
+goto L1
+L2:
+t3 = x * 2
+t4 = 2 * x
+t5 = t3 + t4
+y = t5
+param t5
+call likho, 1
+t6 = t5 * 2
+param t6
+call likho, 1

@@ -1,0 +1,9 @@
+int32 a; int32 b; int32 c; int32 d; int32 n;
+n medalo 3;
+jabtak (n > 0) shuro
+    c medalo a + b;
+    a medalo a + 1;
+    d medalo a + b;
+    likho(c + d);
+    n medalo n + -1;
+khatam

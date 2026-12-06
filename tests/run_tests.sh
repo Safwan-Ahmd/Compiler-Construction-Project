@@ -55,23 +55,29 @@ for f in tests/run_error/*.citu; do
     elif grep -q "step limit" out/$n.runerr; then ok "run_error/$n"; else bad "run_error/$n" "expected step-limit message"; fi
 done
 
-# 7. Phase 4 Part 2 (--opt): (a) optimized IR equals the expected IR,
-#    (b) running the optimized IR prints the same as the unoptimized IR
+# 7. Phase 5 - Optimizer 1 & 2
+#    (a) --opt1 / --opt2 IR equals the expected IR (tests/opt/NAME.opt1.ir / .opt2.ir)
+#    (b) the optimized program prints exactly what the unoptimized one prints
 for f in tests/opt/*.citu; do
     n=$(basename "$f" .citu)
-    $BIN "$f" --ir --opt 2>/dev/null | tail -n +2 >out/$n.optir
-    if diff -q "tests/opt/$n.ir" "out/$n.optir" >/dev/null; then ok "opt/$n (ir)"; else bad "opt/$n (ir)" "optimized IR differs from tests/opt/$n.ir"; fi
-    $BIN "$f" --run --opt >out/$n.optrun 2>/dev/null
-    if diff -q "tests/opt/$n.out" "out/$n.optrun" >/dev/null; then ok "opt/$n (output)"; else bad "opt/$n (output)" "optimized program prints something different"; fi
+    for lvl in opt1 opt2; do
+        $BIN "$f" --ir --$lvl 2>/dev/null | tail -n +2 >out/$n.$lvl.ir
+        if diff -q "tests/opt/$n.$lvl.ir" "out/$n.$lvl.ir" >/dev/null; then ok "opt/$n ($lvl ir)"; else bad "opt/$n ($lvl ir)" "IR differs from tests/opt/$n.$lvl.ir"; fi
+    done
 done
-# every program in tests/run must print the same with and without --opt
-for f in tests/run/*.citu; do
+# every program in tests/run and tests/opt: same output plain, --opt1, --opt2, --opt
+for f in tests/run/*.citu tests/opt/*.citu; do
     n=$(basename "$f" .citu)
-    $BIN "$f" --run --opt >out/$n.optrun 2>/dev/null
-    if diff -q "tests/run/$n.out" "out/$n.optrun" >/dev/null; then ok "run+opt/$n"; else bad "run+opt/$n" "output changed by --opt"; fi
+    $BIN "$f" --run >out/$n.plain 2>/dev/null
+    for lvl in opt1 opt2 opt; do
+        $BIN "$f" --run --$lvl >out/$n.$lvl.run 2>/dev/null
+        if diff -q "out/$n.plain" "out/$n.$lvl.run" >/dev/null; then ok "same output $n (--$lvl)"; else bad "same output $n (--$lvl)" "output changed by --$lvl"; fi
+    done
 done
-# plain mode (Part 1) must NOT optimize: constants stay as instructions
-$BIN tests/opt/const_fold.citu --ir | grep -q "t1 = 3 \* 4" && ok "part1 stays unoptimized" || bad "part1 stays unoptimized" "default mode must not fold"
+# plain mode must NOT optimize; Optimizer 2 must do more than Optimizer 1 (CSE)
+$BIN tests/opt/const_fold.citu --ir | grep -q "t1 = 3 \\* 4" && ok "plain stays unoptimized" || bad "plain stays unoptimized" "default mode must not fold"
+c1=$($BIN tests/opt/cse.citu --ir --opt1 | wc -l); c2=$($BIN tests/opt/cse.citu --ir --opt2 | wc -l)
+[ "$c2" -lt "$c1" ] && ok "opt2 removes more than opt1 (cse)" || bad "opt2 removes more than opt1 (cse)" "opt1=$c1 lines, opt2=$c2 lines"
 
 echo "-----"; echo "passed: $pass   failed: $fail"
 [ "$fail" -eq 0 ]
