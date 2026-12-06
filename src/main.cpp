@@ -3,6 +3,9 @@
 #include "Semantic.h"
 #include "CodeGen.h"
 #include "Optimizer.h"
+#include "AsmGen.h"
+#include <cstdlib>
+#include <unistd.h>
 #include "IRInterpreter.h"
 #include "AST.h"
 #include <cstdlib>
@@ -41,6 +44,9 @@ static void printUsage(const char* prog) {
               << "  --opt        Same as --opt2 (Phase 5 full optimizer)\n"
               << "  --opt1       Optimizer 1: local / basic-block opts (Phase 5)\n"
               << "  --opt2       Optimizer 2: CSE, strength reduction, jump threading (Phase 5)\n"
+              << "  --asm        Print x86-64 assembly (Phase 6)\n"
+              << "  --obj <path> Assemble to an object file (.o) at <path> (Phase 6 assembler)\n"
+              << "  --exe <path> Assemble + link a native executable at <path> (Phase 6 linker)\n"
               << "  (default)    Print everything + success / error summary\n"
               << "  -o <prefix>  Also write <prefix>.tokens .ast .sym .ir .quad\n"
               << "Exit code: 0 = accepted (warnings allowed), 1 = error.\n";
@@ -50,8 +56,10 @@ int main(int argc, char* argv[]) {
     if (argc < 2) { printUsage(argv[0]); return 1; }
 
     std::string filename = argv[1];
-    bool showTokens = false, showAST = false, showSym = false, showIR = false, showQuad = false, showRun = false;
+    bool showTokens = false, showAST = false, showSym = false, showIR = false, showQuad = false, showRun = false, showAsm = false;
     OptLevel optLevel = OptLevel::None;
+    std::string exePath, objPath;
+
     std::string outPrefix;
 
     for (int i = 2; i < argc; ++i) {
@@ -65,6 +73,9 @@ int main(int argc, char* argv[]) {
         else if (arg == "--opt")  optLevel = OptLevel::Opt2;
         else if (arg == "--opt1") optLevel = OptLevel::Opt1;
         else if (arg == "--opt2") optLevel = OptLevel::Opt2;
+        else if (arg == "--asm") showAsm = true;
+        else if (arg == "--exe" && i + 1 < argc) exePath = argv[++i];
+        else if (arg == "--obj" && i + 1 < argc) objPath = argv[++i];
         else if (arg == "-o" && i + 1 < argc) outPrefix = argv[++i];
         else {
             std::cerr << "Unknown or incomplete option: " << arg << "\n";
@@ -72,7 +83,7 @@ int main(int argc, char* argv[]) {
             return 1;
         }
     }
-    bool explicitFlag = showTokens || showAST || showSym || showIR || showQuad || showRun;
+    bool explicitFlag = showTokens || showAST || showSym || showIR || showQuad || showRun || showAsm || !exePath.empty() || !objPath.empty();
     if (!explicitFlag) {
         showTokens = true; showAST = true; showSym = true; showIR = true;
     }
@@ -172,6 +183,48 @@ int main(int argc, char* argv[]) {
     if (!outPrefix.empty() && (!writeFile(outPrefix + ".ir", irText) ||
                                !writeFile(outPrefix + ".quad", quadText))) return 1;
 
+
+    // ---------- 6. Executable generation + linker (Phase 6) ----------
+    std::unordered_set<std::string> userVars;
+    for (const auto& e : sema.symbols().entries())
+        userVars.insert(e.name);
+
+    AsmGenerator asmGen;
+    std::string asmText = asmGen.generate(ir, gen.temporaries(), userVars);
+
+    if (showAsm) {
+        if (showTokens || showAST || showSym || showIR || showQuad) std::cout << "\n";
+        std::cout << "=== x86-64 Assembly ===\n" << asmText;
+    }
+    if (!outPrefix.empty())
+        writeFile(outPrefix + ".s", asmText);
+
+    if (!objPath.empty() || !exePath.empty()) {
+        // stage 1: assembler  (.s -> .o)      stage 2: linker  (.o -> executable)
+        std::string obj = objPath;
+        bool tempObj = false;
+        if (obj.empty()) {
+            char tmpl[] = "/tmp/citu_XXXXXX.o";
+            int fd = mkstemps(tmpl, 2);
+            if (fd < 0) { std::cerr << "Assembler error: cannot create a temporary object file\n"; return 1; }
+            close(fd);
+            obj = tmpl; tempObj = true;
+        }
+        std::string err = assembleObject(asmText, obj);
+        if (!err.empty()) {
+            std::cerr << "Assembler error: " << err << "\n";
+            if (tempObj) unlink(obj.c_str());
+            return 1;
+        }
+        if (!objPath.empty()) std::cout << "Object file written: " << objPath << "\n";
+        if (!exePath.empty()) {
+            err = linkExecutable(obj, exePath);
+            if (tempObj) unlink(obj.c_str());
+            if (!err.empty()) { std::cerr << "Linker error: " << err << "\n"; return 1; }
+            std::cout << "Executable written: " << exePath << "\n";
+        }
+    }
+
     if (showRun) {
         RunResult rr = runIR(ir);
         if (others || showIR || showQuad) std::cout << "\n=== Program Output ===\n";
@@ -190,6 +243,7 @@ int main(int argc, char* argv[]) {
                            + std::to_string(static_cast<int>(optLevel)))
                         : "")
                   << ")\n"
+                  << (showAsm || !exePath.empty() || !objPath.empty() ? "Asm/Link  : OK\n" : "")
                   << "Program accepted by the Citu compiler front end.\n";
     }
     return 0;

@@ -1,0 +1,10 @@
+int32 main; int32 printf; int32 puts; int32 exit; int32 write; int32 time; int32 index;
+main medalo 1;
+printf medalo 2;
+puts medalo 3;
+exit medalo 4;
+write medalo 5;
+time medalo 6;
+index medalo 7;
+likho(main + printf + puts + exit + write + time + index);
+likho(main * printf * puts * exit);

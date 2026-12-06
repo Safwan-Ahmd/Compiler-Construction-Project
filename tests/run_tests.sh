@@ -79,5 +79,35 @@ $BIN tests/opt/const_fold.citu --ir | grep -q "t1 = 3 \\* 4" && ok "plain stays 
 c1=$($BIN tests/opt/cse.citu --ir --opt1 | wc -l); c2=$($BIN tests/opt/cse.citu --ir --opt2 | wc -l)
 [ "$c2" -lt "$c1" ] && ok "opt2 removes more than opt1 (cse)" || bad "opt2 removes more than opt1 (cse)" "opt1=$c1 lines, opt2=$c2 lines"
 
+# 8. Phase 6 - assembly, object file and native executable (needs gcc)
+if command -v gcc >/dev/null 2>&1; then
+    # every runnable program: native executable prints exactly the expected output
+    for f in tests/run/*.citu tests/opt/*.citu; do
+        n=$(basename "$f" .citu); exp="${f%.citu}.out"
+        for lvl in plain opt1 opt2; do
+            flag="--$lvl"; [ "$lvl" = plain ] && flag=""
+            if ! $BIN "$f" --exe "out/$n.$lvl.exe" $flag >/dev/null 2>out/$n.$lvl.err; then
+                bad "exe $n ($lvl)" "assembler/linker failed"; continue
+            fi
+            timeout 10 "out/$n.$lvl.exe" >"out/$n.$lvl.exeout" 2>/dev/null; rc=$?
+            if [ "$rc" -eq 0 ] && diff -q "$exp" "out/$n.$lvl.exeout" >/dev/null; then ok "exe $n ($lvl)"; else bad "exe $n ($lvl)" "exit $rc or output differs from $exp"; fi
+        done
+    done
+    # assembly: deterministic, local labels, non-executable stack note, no libc symbol clash
+    $BIN examples/prog3.citu --asm >out/asm1.txt 2>/dev/null; $BIN examples/prog3.citu --asm >out/asm2.txt 2>/dev/null
+    diff -q out/asm1.txt out/asm2.txt >/dev/null && ok "asm output is deterministic" || bad "asm output is deterministic" "two runs differ"
+    grep -q "note.GNU-stack" out/asm1.txt && ok "asm has .note.GNU-stack" || bad "asm has .note.GNU-stack" "missing"
+    grep -q "\.Lcitu_L1:" out/asm1.txt && ok "asm uses local labels" || bad "asm uses local labels" "missing .Lcitu_L1"
+    ! grep -q "subq" out/asm1.txt && ok "asm keeps the stack aligned" || bad "asm keeps the stack aligned" "unexpected subq"
+    # object-file stage produces an ELF relocatable
+    $BIN examples/prog1.citu --obj out/prog1.o >/dev/null 2>&1
+    [ "$(head -c 4 out/prog1.o 2>/dev/null | tail -c 3)" = "ELF" ] && ok "--obj writes an ELF object file" || bad "--obj writes an ELF object file" "no ELF magic"
+    # linker problems are reported with exit code 1, and no stray files are left behind
+    $BIN examples/prog1.citu --exe /nonexistent_dir/x >/dev/null 2>&1 && bad "bad --exe path fails" "exit code 0" || ok "bad --exe path fails"
+    [ ! -e citu_out.s ] && ok "no stray citu_out.s" || bad "no stray citu_out.s" "file left in project root"
+else
+    echo "SKIP  Phase 6 native tests (gcc not found)"
+fi
+
 echo "-----"; echo "passed: $pass   failed: $fail"
 [ "$fail" -eq 0 ]

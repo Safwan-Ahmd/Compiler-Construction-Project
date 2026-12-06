@@ -1,14 +1,14 @@
-# Citu Compiler – Phase 5 (Lexer + Parser + Semantic Analyzer + Code Generation + Optimizer 1 & 2)
+# Citu Compiler – Phase 6 (Lexer + Parser + Semantic Analyzer + Code Generation + Optimizer + Executable Generation + Linker)
 
-Hand-written **lexer**, **recursive-descent parser**, **semantic analyzer**, **code generator** (three-address code / quadruples) and **optimizer** (C++17)
+Hand-written **lexer**, **recursive-descent parser**, **semantic analyzer**, **code generator** (three-address code / quadruples), **optimizer**, **x86-64 assembly generator** and **assembler/linker driver** (C++17)
 for the Citu educational language. It follows the grammar and the intermediate file formats
 from the Phase-1 report (`doc/BSCS23083_CC_Project_Phase_1.pdf`).
 
 ## Project structure
 
 ```
-include/  Token.h  Lexer.h  AST.h  Parser.h  Semantic.h  CodeGen.h  Optimizer.h  IRInterpreter.h
-src/      Token.cpp  Lexer.cpp  AST.cpp  Parser.cpp  Semantic.cpp  CodeGen.cpp  Optimizer.cpp  IRInterpreter.cpp  main.cpp
+include/  Token.h  Lexer.h  AST.h  Parser.h  Semantic.h  CodeGen.h  Optimizer.h  AsmGen.h  IRInterpreter.h
+src/      Token.cpp  Lexer.cpp  AST.cpp  Parser.cpp  Semantic.cpp  CodeGen.cpp  Optimizer.cpp  AsmGen.cpp  IRInterpreter.cpp  main.cpp
 examples/ prog1.citu  prog2.citu  prog3.citu      (the 3 Phase-1 programs)
 tests/    valid/  invalid/  semantic_invalid/  semantic_warn/  run/  run_error/  opt/  expected/  run_tests.sh
 doc/      Citu_Phase1_Report.pdf / .tex            (Phase-1 report)
@@ -29,7 +29,10 @@ make                                   # builds ./citu   (needs g++ with C++17)
 ./citu examples/prog2.citu --ir --opt1 # Optimizer 1 (local / basic-block)
 ./citu examples/prog2.citu --ir --opt2 # Optimizer 2 (CSE + strength reduction)
 ./citu examples/prog2.citu --ir --opt  # same as --opt2
-./citu examples/prog2.citu -o out/p2   # also writes out/p2.tokens .ast .sym .ir .quad
+./citu examples/prog2.citu --asm       # x86-64 assembly (Phase 6)
+./citu examples/prog2.citu --obj p2.o  # assemble to an object file (Phase 6)
+./citu examples/prog2.citu --exe p2    # assemble + link a native executable, then ./p2
+./citu examples/prog2.citu -o out/p2   # also writes out/p2.tokens .ast .sym .ir .quad .s
 make demo                              # runs the 3 examples, writes out/*.tokens, .ast, .sym
 make test                              # automated tests (incl. optimizer tests)
 ```
@@ -210,3 +213,47 @@ e = t8                e = t8
 IR (`NAME.opt1.ir`, `NAME.opt2.ir`); and for every program in `tests/run/` and `tests/opt/` that the
 program prints **exactly the same** output plain, with `--opt1`, `--opt2` and `--opt`. It also checks
 that plain mode does not optimize and that Optimizer 2 really removes more than Optimizer 1.
+
+## Executable generation and linker (Phase 6)
+
+`include/AsmGen.h`, `src/AsmGen.cpp`. The (optionally optimized) quadruples become a native Linux
+x86-64 program. Needs `gcc` (it drives the GNU assembler `as` and the linker `ld`).
+
+```
+Citu source -> Lexer -> Parser -> Semantic -> CodeGen (quadruples) -> Optimizer (optional)
+            -> AsmGenerator (.s) -> assembler (.o) -> linker -> executable
+```
+
+```bash
+./citu prog.citu --asm [--opt2]          # print the assembly
+./citu prog.citu --obj prog.o [--opt2]   # stage 1 only: assemble to an ELF object file
+./citu prog.citu --exe prog [--opt2]     # stages 1 + 2: executable (object file is temporary)
+./prog                                   # runs natively, prints what likho(...) prints
+```
+
+| Citu / quadruple | x86-64 (AT&T) |
+|------------------|---------------|
+| `x = y` | `movl y, %eax` / `movl %eax, x` |
+| `t = a + b`, `t = a * b` | load `a` into `%eax`, `b` into `%ecx`, `addl` / `imull`, store |
+| `t = a > b` | `cmpl %ecx, %eax` / `setg %al` / `movzbl %al, %eax` (signed, gives 0 or 1) |
+| `ifFalse c goto L` | `cmpl $0, c` / `je .Lcitu_L` |
+| `goto L`, `L:` | `jmp .Lcitu_L`, `.Lcitu_L:` |
+| `param x` / `call likho, 1` | `x` into `%esi`, format string into `%rdi`, `call printf@PLT` (`"%d\n"`) |
+
+Design points
+
+* Every variable and temporary is a 32-bit zero-initialized static in `.bss` (so unassigned variables read as 0,
+  as in the IR interpreter). Its symbol is `citu_v_<name>`, so a Citu variable called `main`, `printf`, `puts`,
+  `exit` or `write` cannot clash with a C library symbol. Labels are local (`.Lcitu_L1`).
+* Arithmetic is 32-bit two's complement (`addl`, `imull`), identical to the IR interpreter.
+* `main` pushes `%rbp` only, so `%rsp` is 16-byte aligned at `call printf` as the System V ABI requires.
+  The assembly carries `.note.GNU-stack` (non-executable stack).
+* The assembler/linker are started directly (`fork`/`exec`, no shell), so output paths with spaces or quotes
+  are safe, and the temporary `.s` / `.o` files live in `/tmp` and are deleted afterwards.
+* Assembly output is deterministic (variables are listed in sorted order); each instruction group is
+  preceded by its three-address code as a comment.
+
+Testing: `make test` (section 8) builds every program in `tests/run/` and `tests/opt/` as a native
+executable (plain, `--opt1`, `--opt2`) and requires exit code 0 and exactly the expected output; it also checks
+the assembly properties above, the ELF object file, and that a bad `--exe` path fails cleanly.
+Native executables were also compared with the IR interpreter on hundreds of random programs.
